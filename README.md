@@ -1,0 +1,2 @@
+# finbuddy
+Financial budget App
