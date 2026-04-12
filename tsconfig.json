@@ -1,0 +1,242 @@
+import { useState } from 'react'
+import { useStore } from '@/store'
+import { computeGoalProjection } from '@/lib/analytics'
+import { formatCurrency, formatCurrencyCompact } from '@/lib/utils'
+import { Card, Button, Input, Select, Modal, ProgressBar, Badge, EmptyState } from '@/components/shared/ui'
+import { GOAL_ICONS, GOAL_COLORS } from '@/data/defaults'
+import { format, parseISO, addMonths } from 'date-fns'
+import type { SavingsGoal } from '@/types'
+
+export function GoalsModule() {
+  const { goals, addGoal, updateGoal, deleteGoal, settings } = useStore()
+  const sym = settings.currencySymbol
+  const [showAdd, setShowAdd] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
+  const [form, setForm] = useState<Partial<SavingsGoal>>({
+    icon: '🏠',
+    color: '#4d9fff',
+    targetDate: format(addMonths(new Date(), 24), 'yyyy-MM-dd'),
+    monthlyContribution: 200,
+    currentAmount: 0,
+  })
+
+  const projections = goals.map(g => computeGoalProjection(g))
+
+  const handleSave = () => {
+    if (!form.name || !form.targetAmount || !form.targetDate) return
+    if (editId) {
+      updateGoal(editId, form)
+      setEditId(null)
+    } else {
+      addGoal({
+        name: form.name!,
+        targetAmount: form.targetAmount!,
+        currentAmount: form.currentAmount ?? 0,
+        targetDate: form.targetDate!,
+        monthlyContribution: form.monthlyContribution ?? 0,
+        icon: form.icon ?? '🏠',
+        color: form.color ?? '#4d9fff',
+        notes: form.notes,
+      })
+      setShowAdd(false)
+    }
+    setForm({ icon: '🏠', color: '#4d9fff', targetDate: format(addMonths(new Date(), 24), 'yyyy-MM-dd'), monthlyContribution: 200, currentAmount: 0 })
+  }
+
+  const openEdit = (goal: SavingsGoal) => {
+    setForm({ ...goal })
+    setEditId(goal.id)
+  }
+
+  const totalSaving = goals.reduce((s, g) => s + g.monthlyContribution, 0)
+  const totalTarget = goals.reduce((s, g) => s + g.targetAmount, 0)
+  const totalSaved = goals.reduce((s, g) => s + g.currentAmount, 0)
+
+  const GoalForm = () => (
+    <div className="space-y-4">
+      <div>
+        <label className="text-xs text-text-secondary font-body uppercase tracking-wider block mb-2">Icon</label>
+        <div className="flex flex-wrap gap-2">
+          {GOAL_ICONS.map(icon => (
+            <button
+              key={icon}
+              onClick={() => setForm(f => ({ ...f, icon }))}
+              className={['text-xl p-2 rounded-lg transition-colors', form.icon === icon ? 'bg-accent-green/20 border border-accent-green/50' : 'hover:bg-surface-2 border border-transparent'].join(' ')}
+            >
+              {icon}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <label className="text-xs text-text-secondary font-body uppercase tracking-wider block mb-2">Colour</label>
+        <div className="flex gap-2">
+          {GOAL_COLORS.map(color => (
+            <button
+              key={color}
+              onClick={() => setForm(f => ({ ...f, color }))}
+              className={['w-7 h-7 rounded-full border-2 transition-transform', form.color === color ? 'border-white scale-110' : 'border-transparent'].join(' ')}
+              style={{ backgroundColor: color }}
+            />
+          ))}
+        </div>
+      </div>
+      <Input label="Goal name" value={form.name ?? ''} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. House Deposit" />
+      <div className="grid grid-cols-2 gap-3">
+        <Input label={`Target amount (${sym})`} type="number" value={form.targetAmount ?? ''} onChange={e => setForm(f => ({ ...f, targetAmount: parseFloat(e.target.value) || 0 }))} />
+        <Input label={`Saved so far (${sym})`} type="number" value={form.currentAmount ?? ''} onChange={e => setForm(f => ({ ...f, currentAmount: parseFloat(e.target.value) || 0 }))} />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Input label="Target date" type="date" value={form.targetDate ?? ''} onChange={e => setForm(f => ({ ...f, targetDate: e.target.value }))} />
+        <Input label={`Monthly contribution (${sym})`} type="number" value={form.monthlyContribution ?? ''} onChange={e => setForm(f => ({ ...f, monthlyContribution: parseFloat(e.target.value) || 0 }))} />
+      </div>
+      <Input label="Notes (optional)" value={form.notes ?? ''} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} placeholder="What's this goal for?" />
+      <div className="flex gap-2 pt-2">
+        {editId && (
+          <Button variant="danger" size="sm" onClick={() => { deleteGoal(editId); setEditId(null) }}>Delete</Button>
+        )}
+        <Button variant="primary" className="ml-auto" onClick={handleSave}>
+          {editId ? 'Save Changes' : 'Add Goal'}
+        </Button>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      <div className="flex items-center justify-between">
+        <h1 className="font-display font-bold text-xl text-text-primary">Savings Goals</h1>
+        <Button variant="primary" onClick={() => setShowAdd(true)}>+ New Goal</Button>
+      </div>
+
+      {goals.length === 0 ? (
+        <EmptyState
+          icon="🎯"
+          title="No savings goals yet"
+          description="Create your first goal to start tracking your savings progress."
+          action={<Button variant="primary" onClick={() => setShowAdd(true)}>Create Goal</Button>}
+        />
+      ) : (
+        <>
+          {/* Summary */}
+          <div className="grid grid-cols-3 gap-3">
+            <Card className="text-center">
+              <p className="text-xs text-text-muted font-body uppercase tracking-wider mb-1">Total Saving</p>
+              <p className="font-display font-bold text-xl text-accent-green">{sym}{totalSaving.toFixed(0)}<span className="text-sm text-text-muted">/mo</span></p>
+            </Card>
+            <Card className="text-center">
+              <p className="text-xs text-text-muted font-body uppercase tracking-wider mb-1">Already Saved</p>
+              <p className="font-display font-bold text-xl text-accent-blue">{formatCurrencyCompact(totalSaved, settings)}</p>
+            </Card>
+            <Card className="text-center">
+              <p className="text-xs text-text-muted font-body uppercase tracking-wider mb-1">Total Target</p>
+              <p className="font-display font-bold text-xl text-text-primary">{formatCurrencyCompact(totalTarget, settings)}</p>
+            </Card>
+          </div>
+
+          {/* Goal cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {projections.map(({ goal, monthsRemaining, requiredMonthly, projectedCompletion, isOnTrack, shortfallMonthly }) => {
+              const progress = Math.min(100, (goal.currentAmount / goal.targetAmount) * 100)
+              const remaining = goal.targetAmount - goal.currentAmount
+
+              return (
+                <Card key={goal.id} className="relative overflow-hidden">
+                  {/* Color accent top */}
+                  <div className="absolute top-0 left-0 right-0 h-0.5 rounded-t-xl" style={{ backgroundColor: goal.color }} />
+
+                  <div className="flex items-start justify-between mb-4">
+                    <div className="flex items-center gap-3">
+                      <span className="text-3xl">{goal.icon}</span>
+                      <div>
+                        <h3 className="font-display font-semibold text-text-primary">{goal.name}</h3>
+                        {goal.notes && <p className="text-xs text-text-muted font-body">{goal.notes}</p>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        color={isOnTrack ? '#00e5a0' : '#ff4d6a'}
+                        variant="outline"
+                      >
+                        {isOnTrack ? '✓ On track' : '⚠ Behind'}
+                      </Badge>
+                      <button
+                        onClick={() => openEdit(goal)}
+                        className="text-text-muted hover:text-text-primary transition-colors p-1"
+                      >✎</button>
+                    </div>
+                  </div>
+
+                  {/* Progress */}
+                  <div className="mb-4">
+                    <div className="flex justify-between text-xs font-mono mb-2">
+                      <span className="text-text-primary font-semibold">{formatCurrency(goal.currentAmount, settings)}</span>
+                      <span className="text-text-muted">{sym}{goal.targetAmount.toLocaleString()}</span>
+                    </div>
+                    <ProgressBar value={progress} color={goal.color} height={10} />
+                    <div className="flex justify-between text-[10px] font-mono mt-1 text-text-muted">
+                      <span>{progress.toFixed(1)}% saved</span>
+                      <span>{sym}{remaining.toLocaleString()} to go</span>
+                    </div>
+                  </div>
+
+                  {/* Stats grid */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-surface-2 rounded-xl p-3">
+                      <p className="text-[10px] text-text-muted font-body uppercase tracking-wider mb-1">Monthly contribution</p>
+                      <p className="font-mono font-semibold text-text-primary text-sm">{sym}{goal.monthlyContribution}/mo</p>
+                      {!isOnTrack && shortfallMonthly > 0 && (
+                        <p className="text-[10px] text-accent-red font-mono mt-0.5">Need +{sym}{shortfallMonthly.toFixed(0)}/mo</p>
+                      )}
+                    </div>
+                    <div className="bg-surface-2 rounded-xl p-3">
+                      <p className="text-[10px] text-text-muted font-body uppercase tracking-wider mb-1">Required monthly</p>
+                      <p className={['font-mono font-semibold text-sm', isOnTrack ? 'text-accent-green' : 'text-accent-red'].join(' ')}>
+                        {sym}{requiredMonthly.toFixed(0)}/mo
+                      </p>
+                      <p className="text-[10px] text-text-muted font-mono mt-0.5">{monthsRemaining}mo remaining</p>
+                    </div>
+                    <div className="bg-surface-2 rounded-xl p-3">
+                      <p className="text-[10px] text-text-muted font-body uppercase tracking-wider mb-1">Target date</p>
+                      <p className="font-mono text-text-primary text-sm">{format(parseISO(goal.targetDate), 'MMM yyyy')}</p>
+                    </div>
+                    <div className="bg-surface-2 rounded-xl p-3">
+                      <p className="text-[10px] text-text-muted font-body uppercase tracking-wider mb-1">Projected completion</p>
+                      <p className={['font-mono text-sm', isOnTrack ? 'text-accent-green' : 'text-accent-amber'].join(' ')}>
+                        {projectedCompletion ? format(projectedCompletion, 'MMM yyyy') : '—'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Add to savings button */}
+                  <div className="mt-3">
+                    <button
+                      onClick={() => {
+                        const amount = prompt(`Add to ${goal.name}? Enter amount (${sym}):`)
+                        if (amount) {
+                          const n = parseFloat(amount)
+                          if (!isNaN(n) && n > 0) updateGoal(goal.id, { currentAmount: goal.currentAmount + n })
+                        }
+                      }}
+                      className="w-full text-xs font-body text-text-muted hover:text-text-primary border border-border hover:border-border-light rounded-lg py-2 transition-colors"
+                    >
+                      + Record deposit
+                    </button>
+                  </div>
+                </Card>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      <Modal isOpen={showAdd} onClose={() => setShowAdd(false)} title="New Savings Goal">
+        <GoalForm />
+      </Modal>
+
+      <Modal isOpen={!!editId} onClose={() => setEditId(null)} title="Edit Goal">
+        <GoalForm />
+      </Modal>
+    </div>
+  )
+}
